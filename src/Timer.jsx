@@ -52,6 +52,7 @@ export default function Timer() {
   const [isRunning, setIsRunning] = useState(false);
   const [isFinished, setIsFinished] = useState(false);
   const [customValue, setCustomValue] = useState("");
+  const [runningEditValue, setRunningEditValue] = useState("");
   const [flashBg, setFlashBg] = useState(false);
   const intervalRef = useRef(null);
   const inputRef = useRef(null);
@@ -138,16 +139,41 @@ export default function Timer() {
 
   const addTime = useCallback((extraMinutes) => {
     const extraSeconds = extraMinutes * 60;
-    setDuration((d) => d + extraSeconds);
-    setRemaining((r) => r + extraSeconds);
+    // adjust remaining and duration atomically; never let remaining go below 0
+    setRemaining((r) => {
+      const newR = Math.max(0, r + extraSeconds);
+      setDuration((d) => Math.max(d + extraSeconds, newR));
+      return newR;
+    });
     setFlashBg(false);
     soundPlayedRef.current = false;
-    if (isFinished) {
+    if (isFinished && extraSeconds > 0) {
       setIsFinished(false);
       setIsRunning(true);
       tick();
     }
   }, [isFinished, tick]);
+
+  const setRemainingTo = useCallback((minutes) => {
+    const seconds = Math.max(0, Math.floor(Number(minutes) || 0) * 60);
+    if (seconds === 0) {
+      clearTimer();
+      setRemaining(0);
+      setIsRunning(false);
+      setIsFinished(true);
+      setDuration((d) => Math.max(d, 0));
+      return;
+    }
+
+    // Update remaining and ensure duration >= remaining
+    setRemaining(() => {
+      setDuration((d) => Math.max(d, seconds));
+      return seconds;
+    });
+
+    setFlashBg(false);
+    soundPlayedRef.current = false;
+  }, [clearTimer]);
 
   const resetToPickPhase = useCallback(() => {
     clearTimer();
@@ -192,6 +218,13 @@ export default function Timer() {
       inputRef.current.focus();
     }
   }, [phase]);
+
+  // keep the running-set input in sync with remaining while running
+  useEffect(() => {
+    if (phase === "running") {
+      setRunningEditValue(String(Math.ceil(remaining / 60)));
+    }
+  }, [phase, remaining]);
 
   useEffect(() => () => clearTimer(), [clearTimer]);
 
@@ -411,7 +444,60 @@ export default function Timer() {
         </button>
       </div>
 
-      <div style={{ display: "flex", gap: "8px", marginTop: "16px" }}>
+      <div style={{ display: "flex", gap: "8px", marginTop: "16px", alignItems: "center" }}>
+        <button onClick={() => addTime(-1)} style={{
+          padding: "8px 20px",
+          background: isFinished ? COLORS.danger + "10" : COLORS.surface + "" /* subtle */,
+          color: isFinished ? COLORS.danger : COLORS.text,
+          border: `1.5px solid ${isFinished ? COLORS.danger + "30" : COLORS.surfaceLight}`,
+          borderRadius: "20px", fontSize: "13px", fontWeight: "600",
+          cursor: "pointer", fontFamily: "inherit", transition: "all 0.15s ease",
+        }} aria-label="Subtract 1 minute">- 1 min</button>
+
+        <button onClick={() => addTime(-5)} style={{
+          padding: "8px 20px",
+          background: isFinished ? COLORS.danger + "10" : COLORS.surface + "" /* subtle */,
+          color: isFinished ? COLORS.danger : COLORS.text,
+          border: `1.5px solid ${isFinished ? COLORS.danger + "30" : COLORS.surfaceLight}`,
+          borderRadius: "20px", fontSize: "13px", fontWeight: "600",
+          cursor: "pointer", fontFamily: "inherit", transition: "all 0.15s ease",
+        }} aria-label="Subtract 5 minutes">- 5 min</button>
+
+        <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+          <input
+            aria-label="Minutes to set"
+            type="number"
+            min="0"
+            max="1440"
+            value={runningEditValue}
+            onChange={(e) => setRunningEditValue(e.target.value.replace(/[^0-9]/g, ''))}
+            style={{
+              width: "80px",
+              padding: "8px 12px",
+              background: "#fff",
+              border: `1.5px solid ${COLORS.surfaceLight}`,
+              borderRadius: "10px",
+              color: COLORS.text,
+              fontSize: "15px",
+              fontWeight: "500",
+              textAlign: "center",
+              outline: "none",
+              fontFamily: "inherit",
+            }}
+          />
+          <button onClick={() => { const v = parseInt(runningEditValue, 10); if (!Number.isNaN(v)) setRemainingTo(v); }} style={{
+            padding: "8px 14px",
+            background: COLORS.accent,
+            color: "#fff",
+            border: "none",
+            borderRadius: "10px",
+            fontSize: "13px",
+            fontWeight: "600",
+            cursor: "pointer",
+            fontFamily: "inherit",
+          }} aria-label="Set remaining minutes">Set</button>
+        </div>
+
         <button onClick={() => addTime(5)} style={{
           padding: "8px 20px",
           background: isFinished ? COLORS.danger + "10" : COLORS.accent + "12",
